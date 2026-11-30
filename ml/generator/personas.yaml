@@ -1,0 +1,242 @@
+# FraudGuard Synthetic Generator Personas, MCC Catalog & Geo Configuration
+#
+# Calibration basis:
+# - Income and MCC amounts follow LogNormal(mu, sigma) to capture right-skewed financial distributions,
+#   where exp(mu) corresponds to the target median in TRY.
+# - Persona weights, card-type mixes, CNP ratios, and MCC risk_scores are heuristic synthetic priors
+#   designed to produce realistic behavioral separation across segments.
+
+personas:
+  student:
+    weight: 0.14
+    age_range: [18, 25]
+    occupation_groups: ["STUDENT"]
+    income_lognormal_mu: 9.0       # ~8,100 TRY median (scholarship + family support + part-time)
+    income_lognormal_sigma: 0.40
+    card_types:
+      student: 0.78
+      classic: 0.22
+    limit_income_mult: [0.8, 1.8]
+    monthly_txn_mean: 22.0
+    cnp_ratio: 0.58
+    intl_prob: 0.02
+    travel_prob: 0.03
+    amount_multiplier: 0.65
+    preferred_mccs: ["5812", "5816", "4121", "5411", "5651", "5999"]
+    night_activity_factor: 1.4
+
+  min_wage:
+    weight: 0.26
+    age_range: [20, 55]
+    occupation_groups: ["WORKER", "SERVICE", "RETAIL"]
+    income_lognormal_mu: 9.85      # ~19,000 TRY median
+    income_lognormal_sigma: 0.22
+    card_types:
+      classic: 0.85
+      gold: 0.15
+    limit_income_mult: [1.5, 3.0]
+    monthly_txn_mean: 24.0
+    cnp_ratio: 0.30
+    intl_prob: 0.01
+    travel_prob: 0.02
+    amount_multiplier: 0.85
+    preferred_mccs: ["5411", "5541", "5651", "5912", "5812", "5722"]
+    night_activity_factor: 0.7
+
+  white_collar:
+    weight: 0.32
+    age_range: [24, 52]
+    occupation_groups: ["ENGINEER", "TEACHER", "FINANCE", "HEALTHCARE", "OFFICE"]
+    income_lognormal_mu: 10.75     # ~46,600 TRY median
+    income_lognormal_sigma: 0.42
+    card_types:
+      classic: 0.35
+      gold: 0.45
+      platinum: 0.20
+    limit_income_mult: [2.5, 5.0]
+    monthly_txn_mean: 32.0
+    cnp_ratio: 0.44
+    intl_prob: 0.04
+    travel_prob: 0.08
+    amount_multiplier: 1.15
+    preferred_mccs: ["5411", "5812", "5732", "5651", "5541", "5999", "7011"]
+    night_activity_factor: 0.9
+
+  high_income:
+    weight: 0.10
+    age_range: [30, 65]
+    occupation_groups: ["EXECUTIVE", "PHYSICIAN", "LAWYER", "BUSINESS_OWNER"]
+    income_lognormal_mu: 11.90     # ~147,000 TRY median
+    income_lognormal_sigma: 0.50
+    card_types:
+      gold: 0.25
+      platinum: 0.55
+      business: 0.20
+    limit_income_mult: [3.0, 6.5]
+    monthly_txn_mean: 40.0
+    cnp_ratio: 0.42
+    intl_prob: 0.10
+    travel_prob: 0.16
+    amount_multiplier: 1.85
+    preferred_mccs: ["5812", "7011", "4511", "5944", "5651", "5732", "5411"]
+    night_activity_factor: 1.0
+
+  retired:
+    weight: 0.12
+    age_range: [58, 82]
+    occupation_groups: ["RETIRED"]
+    income_lognormal_mu: 9.75      # ~17,150 TRY median
+    income_lognormal_sigma: 0.35
+    card_types:
+      classic: 0.70
+      gold: 0.30
+    limit_income_mult: [2.0, 3.8]
+    monthly_txn_mean: 16.0
+    cnp_ratio: 0.14
+    intl_prob: 0.005
+    travel_prob: 0.02
+    amount_multiplier: 0.80
+    preferred_mccs: ["5411", "5912", "5541", "5812", "5722"]
+    night_activity_factor: 0.3
+
+  frequent_traveler:
+    weight: 0.06
+    age_range: [27, 58]
+    occupation_groups: ["CONSULTANT", "SALES_EXEC", "PILOT", "BUSINESS_OWNER"]
+    income_lognormal_mu: 11.75     # ~126,700 TRY median
+    income_lognormal_sigma: 0.45
+    card_types:
+      platinum: 0.65
+      business: 0.25
+      gold: 0.10
+    limit_income_mult: [3.5, 6.0]
+    monthly_txn_mean: 44.0
+    cnp_ratio: 0.52
+    intl_prob: 0.28
+    travel_prob: 0.42
+    amount_multiplier: 1.65
+    preferred_mccs: ["4511", "7011", "5812", "4121", "5999", "5651"]
+    night_activity_factor: 1.2
+
+mcc_catalog:
+  "5411":
+    name: "Grocery / Supermarket"
+    mu: 6.45          # ~630 TRY median
+    sigma: 0.75
+    online_prob: 0.18
+    installment_prob: 0.02
+    risk_score: 0.10
+  "5812":
+    name: "Restaurant / Cafe"
+    mu: 6.10          # ~445 TRY median
+    sigma: 0.80
+    online_prob: 0.25
+    installment_prob: 0.01
+    risk_score: 0.15
+  "5541":
+    name: "Gas Station"
+    mu: 7.05          # ~1,150 TRY median
+    sigma: 0.50
+    online_prob: 0.02
+    installment_prob: 0.05
+    risk_score: 0.12
+  "5651":
+    name: "Apparel / Clothing"
+    mu: 7.25          # ~1,400 TRY median
+    sigma: 0.85
+    online_prob: 0.45
+    installment_prob: 0.35
+    risk_score: 0.25
+  "5912":
+    name: "Pharmacy / Healthcare"
+    mu: 5.95          # ~380 TRY median
+    sigma: 0.75
+    online_prob: 0.08
+    installment_prob: 0.02
+    risk_score: 0.08
+  "5732":
+    name: "Electronics"
+    mu: 8.85          # ~7,000 TRY median
+    sigma: 1.05
+    online_prob: 0.55
+    installment_prob: 0.65
+    risk_score: 0.65
+  "5722":
+    name: "Home Appliances"
+    mu: 9.10          # ~8,950 TRY median
+    sigma: 0.90
+    online_prob: 0.35
+    installment_prob: 0.75
+    risk_score: 0.40
+  "5944":
+    name: "Jewelry / Watches"
+    mu: 9.45          # ~12,700 TRY median
+    sigma: 1.15
+    online_prob: 0.20
+    installment_prob: 0.45
+    risk_score: 0.85
+  "4511":
+    name: "Airlines"
+    mu: 8.55          # ~5,160 TRY median
+    sigma: 0.85
+    online_prob: 0.85
+    installment_prob: 0.40
+    risk_score: 0.55
+  "7011":
+    name: "Hotel / Lodging"
+    mu: 8.45          # ~4,670 TRY median
+    sigma: 0.90
+    online_prob: 0.65
+    installment_prob: 0.45
+    risk_score: 0.45
+  "5816":
+    name: "Digital Content / Gaming"
+    mu: 5.30          # ~200 TRY median
+    sigma: 0.95
+    online_prob: 0.99
+    installment_prob: 0.02
+    risk_score: 0.70
+  "4121":
+    name: "Transportation / Taxi"
+    mu: 5.45          # ~230 TRY median
+    sigma: 0.65
+    online_prob: 0.40
+    installment_prob: 0.00
+    risk_score: 0.12
+  "5999":
+    name: "General E-Commerce / Marketplace"
+    mu: 6.95          # ~1,040 TRY median
+    sigma: 1.00
+    online_prob: 0.95
+    installment_prob: 0.30
+    risk_score: 0.50
+  "6011":
+    name: "ATM / Cash Withdrawal"
+    mu: 7.35          # ~1,550 TRY median
+    sigma: 0.65
+    online_prob: 0.00
+    installment_prob: 0.00
+    risk_score: 0.35
+
+domestic_cities:
+  - {city: "Istanbul", lat: 41.0082, lon: 28.9784, weight: 0.32}
+  - {city: "Ankara", lat: 39.9334, lon: 32.8597, weight: 0.15}
+  - {city: "Izmir", lat: 38.4237, lon: 27.1428, weight: 0.12}
+  - {city: "Bursa", lat: 40.1885, lon: 29.0610, weight: 0.07}
+  - {city: "Antalya", lat: 36.8969, lon: 30.7133, weight: 0.07}
+  - {city: "Adana", lat: 37.0000, lon: 35.3213, weight: 0.05}
+  - {city: "Konya", lat: 37.8746, lon: 32.4932, weight: 0.05}
+  - {city: "Gaziantep", lat: 37.0662, lon: 37.3833, weight: 0.05}
+  - {city: "Kocaeli", lat: 40.8533, lon: 29.8815, weight: 0.04}
+  - {city: "Mersin", lat: 36.8121, lon: 34.6415, weight: 0.04}
+  - {city: "Eskisehir", lat: 39.7767, lon: 30.5206, weight: 0.04}
+
+foreign_cities:
+  - {country: "GB", city: "London", lat: 51.5074, lon: -0.1278, currency: "GBP", rate_to_try: 44.0}
+  - {country: "DE", city: "Berlin", lat: 52.5200, lon: 13.4050, currency: "EUR", rate_to_try: 37.5}
+  - {country: "FR", city: "Paris", lat: 48.8566, lon: 2.3522, currency: "EUR", rate_to_try: 37.5}
+  - {country: "NL", city: "Amsterdam", lat: 52.3676, lon: 4.9041, currency: "EUR", rate_to_try: 37.5}
+  - {country: "AE", city: "Dubai", lat: 25.2048, lon: 55.2708, currency: "AED", rate_to_try: 9.5}
+  - {country: "US", city: "New York", lat: 40.7128, lon: -74.0060, currency: "USD", rate_to_try: 34.8}
+  - {country: "GR", city: "Athens", lat: 37.9838, lon: 23.7275, currency: "EUR", rate_to_try: 37.5}
+  - {country: "AZ", city: "Baku", lat: 40.4093, lon: 49.8671, currency: "AZN", rate_to_try: 20.5}
