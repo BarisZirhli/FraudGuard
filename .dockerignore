@@ -1,0 +1,15 @@
+.git
+.gitignore
+.dockerignore
+.env
+*.md
+data/
+ml/notebooks/
+ml/__pycache__/
+**/__pycache__/
+*.pyc
+tests/
+ui/node_modules/
+ui/dist/
+postgres_data/
+redis_data/

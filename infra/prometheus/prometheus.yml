@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: "fraudguard-services"
+    static_configs:
+      - targets:
+          - "api-gateway:8080"
+          - "transaction-service:8081"
+          - "rule-engine:8082"
+          - "feature-service:8083"
+          - "decision-service:8084"
+          - "verification-service:8085"
+          - "audit-service:8086"
+          - "label-service:8087"
+          - "monitoring-service:8088"
+          - "scoring-service:8089"

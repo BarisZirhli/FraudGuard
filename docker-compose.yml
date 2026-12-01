@@ -1,0 +1,210 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fraudguard-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fraudguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fraudguard}
+      POSTGRES_DB: ${POSTGRES_DB:-fraudguard}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fraudguard"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fraudguard-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: fraudguard-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fraudguard-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: fraudguard-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-fraudguard}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-fraudguard}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - fraudguard-net
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: fraudguard-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - fraudguard-net
+
+  scoring-service:
+    build:
+      context: ./services/scoring-service
+    container_name: fraudguard-scoring-service
+    ports:
+      - "8089:8089"
+    environment:
+      MODEL_DIR: /app/models
+    volumes:
+      - ./ml/models:/app/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8089/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fraudguard-net
+
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+    container_name: fraudguard-api-gateway
+    ports:
+      - "8080:8080"
+    depends_on:
+      - decision-service
+      - transaction-service
+    networks:
+      - fraudguard-net
+
+  transaction-service:
+    build:
+      context: ./services/transaction-service
+    container_name: fraudguard-transaction-service
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - fraudguard-net
+
+  rule-engine:
+    build:
+      context: ./services/rule-engine
+    container_name: fraudguard-rule-engine
+    ports:
+      - "8082:8082"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - fraudguard-net
+
+  feature-service:
+    build:
+      context: ./services/feature-service
+    container_name: fraudguard-feature-service
+    ports:
+      - "8083:8083"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - fraudguard-net
+
+  decision-service:
+    build:
+      context: ./services/decision-service
+    container_name: fraudguard-decision-service
+    ports:
+      - "8084:8084"
+    depends_on:
+      - rule-engine
+      - feature-service
+      - scoring-service
+    networks:
+      - fraudguard-net
+
+  verification-service:
+    build:
+      context: ./services/verification-service
+    container_name: fraudguard-verification-service
+    ports:
+      - "8085:8085"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - fraudguard-net
+
+  audit-service:
+    build:
+      context: ./services/audit-service
+    container_name: fraudguard-audit-service
+    ports:
+      - "8086:8086"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - fraudguard-net
+
+  label-service:
+    build:
+      context: ./services/label-service
+    container_name: fraudguard-label-service
+    ports:
+      - "8087:8087"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - fraudguard-net
+
+  monitoring-service:
+    build:
+      context: ./services/monitoring-service
+    container_name: fraudguard-monitoring-service
+    ports:
+      - "8088:8088"
+    depends_on:
+      - prometheus
+    networks:
+      - fraudguard-net
+
+  ui:
+    build:
+      context: ./ui
+    container_name: fraudguard-ui
+    ports:
+      - "3000:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - fraudguard-net
+
+networks:
+  fraudguard-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:

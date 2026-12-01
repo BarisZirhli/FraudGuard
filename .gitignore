@@ -25,14 +25,21 @@ share/python-wheels/
 *.egg
 MANIFEST
 
-# Virtual environments
+# Virtual environments & Secrets
 .env
+.env.*
+!.env.example
 .venv
 env/
 venv/
 ENV/
 env.bak/
 venv.bak/
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
 
 # Testing & Coverage
 .pytest_cache/
@@ -43,17 +50,43 @@ htmlcov/
 .nox/
 nosetests.xml
 coverage.xml
+coverage.out
 *.cover
 *.py,cover
 .hypothesis/
 
-# Data & Databases
+# ML Models, Artifacts & Notebooks Checkpoints
+ml/models/
+*.joblib
+*.onnx
+*.pkl
+*.pickle
+*.pt
+*.pth
+*.h5
+*.hdf5
+*.safetensors
+*.model
+*.weights
+.ipynb_checkpoints/
+
+# Data, Databases & Archives
 data/
 *.db
 *.sqlite
 *.sqlite3
 *.parquet
 *.csv
+*.tsv
+*.jsonl
+*.arrow
+*.feather
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.gz
+*.7z
 
 # IDEs & Editors
 .vscode/
@@ -61,7 +94,39 @@ data/
 *.swp
 *.swo
 *~
+*.suo
+*.user
+*.iml
 
 # OS
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# Node / React / Vite (ui)
+node_modules/
+ui/dist/
+dist-ssr/
+.vite/
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Go
+*.exe
+*.test
+*.out
+*.dll
+*.dylib
+bin/
+
+# Logs & Temp
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.bak
+

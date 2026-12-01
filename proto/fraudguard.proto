@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package fraudguard.v1;
+
+option go_package = "github.com/fraudguard/proto/v1;fraudguardv1";
+
+message Transaction {
+  string transaction_id = 1;
+  string card_token = 2;
+  string txn_type = 3;
+  double amount = 4;
+  string currency = 5;
+  double amount_try = 6;
+  string created_at = 7;
+  string mcc = 8;
+  string merchant_id = 9;
+  string merchant_country = 10;
+  string merchant_city = 11;
+  string entry_mode = 12;
+  string channel = 13;
+  string terminal_id = 14;
+  bool pin_verified = 15;
+  int32 installment_count = 16;
+  string device_hash = 17;
+  string ip_country = 18;
+  string three_ds_result = 19;
+  bool billing_shipping_match = 20;
+}
+
+message FeatureVector {
+  string transaction_id = 1;
+  map<string, double> features = 2;
+}
+
+message ScoreRequest {
+  string transaction_id = 1;
+  map<string, double> features = 2;
+}
+
+message ScoreResponse {
+  string transaction_id = 1;
+  double supervised_raw = 2;
+  double supervised_calibrated = 3;
+  double unsupervised_score = 4;
+  double hybrid_score = 5;
+  string tier = 6;
+}
+
+message RuleEvaluationRequest {
+  Transaction transaction = 1;
+  map<string, double> features = 2;
+}
+
+message RuleEvaluationResponse {
+  string transaction_id = 1;
+  bool hard_decline = 2;
+  repeated string triggered_rules = 3;
+}
+
+message DecisionResponse {
+  string transaction_id = 1;
+  string tier = 2;
+  string action = 3;
+  double hybrid_score = 4;
+  repeated string triggered_rules = 5;
+}
+
+service FeatureService {
+  rpc GetFeatures(Transaction) returns (FeatureVector);
+}
+
+service RuleEngineService {
+  rpc EvaluateRules(RuleEvaluationRequest) returns (RuleEvaluationResponse);
+}
+
+service ScoringService {
+  rpc ScoreTransaction(ScoreRequest) returns (ScoreResponse);
+}
+
+service DecisionService {
+  rpc AuthorizeTransaction(Transaction) returns (DecisionResponse);
+}
