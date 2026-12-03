@@ -89,6 +89,114 @@ const SAMPLE_EVENTS = [
   },
 ];
 
+function generateTxId() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const rand = Math.floor(10000 + Math.random() * 90000);
+  return `TX-${y}${m}${d}-${rand}`;
+}
+
+const TX_PRESETS = [
+  {
+    id: "foreign_magstripe",
+    label: "L5 Decline: Foreign Magstripe",
+    data: {
+      card_token: "tok_94f1****8a2c",
+      txn_type: "PURCHASE",
+      amount: 18450,
+      currency: "TRY",
+      amount_try: 18450,
+      mcc: "5999",
+      merchant_id: "MRC-DE-8841",
+      merchant_country: "DE",
+      merchant_city: "Berlin",
+      entry_mode: "MAGSTRIPE",
+      channel: "CP",
+      terminal_id: "TRM-DE-091",
+      pin_verified: false,
+      installment_count: 1,
+      device_hash: "dev_pos_foreign_01",
+      ip_country: "DE",
+      three_ds_result: "N/A",
+      billing_shipping_match: true,
+    },
+  },
+  {
+    id: "cnp_geo_mismatch",
+    label: "L4 Audit: CNP Geo Mismatch",
+    data: {
+      card_token: "tok_31b8****4e10",
+      txn_type: "PURCHASE",
+      amount: 9200,
+      currency: "TRY",
+      amount_try: 9200,
+      mcc: "5732",
+      merchant_id: "MRC-TR-3120",
+      merchant_country: "TR",
+      merchant_city: "Istanbul",
+      entry_mode: "ECOM",
+      channel: "CNP",
+      terminal_id: "WEB-ECOM-04",
+      pin_verified: false,
+      installment_count: 6,
+      device_hash: "dev_nl_vpn_9921",
+      ip_country: "NL",
+      three_ds_result: "NONE",
+      billing_shipping_match: false,
+    },
+  },
+  {
+    id: "high_risk_mcc",
+    label: "High Risk: Gambling + Failed 3DS",
+    data: {
+      card_token: "tok_52a9****6b03",
+      txn_type: "PURCHASE",
+      amount: 14500,
+      currency: "TRY",
+      amount_try: 14500,
+      mcc: "7995",
+      merchant_id: "MRC-GB-7701",
+      merchant_country: "GB",
+      merchant_city: "London",
+      entry_mode: "ECOM",
+      channel: "CNP",
+      terminal_id: "WEB-ECOM-88",
+      pin_verified: false,
+      installment_count: 1,
+      device_hash: "dev_unknown_4412",
+      ip_country: "RU",
+      three_ds_result: "FAILED",
+      billing_shipping_match: false,
+    },
+  },
+  {
+    id: "clean_tr",
+    label: "Clean: Normal TR Purchase",
+    data: {
+      card_token: "tok_19e0****7c51",
+      txn_type: "PURCHASE",
+      amount: 340,
+      currency: "TRY",
+      amount_try: 340,
+      mcc: "5411",
+      merchant_id: "MRC-TR-1002",
+      merchant_country: "TR",
+      merchant_city: "Istanbul",
+      entry_mode: "CHIP",
+      channel: "CP",
+      terminal_id: "POS-TR-4401",
+      pin_verified: true,
+      installment_count: 1,
+      device_hash: "dev_tr_trusted_01",
+      ip_country: "TR",
+      three_ds_result: "N/A",
+      billing_shipping_match: true,
+    },
+  },
+];
+
 function tierBadgeClass(tier) {
   if (tier === "L5_DECLINE_BLOCK") return "badge badge-decline";
   if (tier === "L4_AUDIT_CALL" || tier === "L3_SMS_OTP") return "badge badge-audit";
@@ -111,6 +219,14 @@ export default function App() {
   const [events, setEvents] = useState(SAMPLE_EVENTS);
   const [selectedId, setSelectedId] = useState(SAMPLE_EVENTS[0].transaction_id);
   const [liveConnected, setLiveConnected] = useState(false);
+
+  const [txForm, setTxForm] = useState(() => ({
+    transaction_id: generateTxId(),
+    ...TX_PRESETS[1].data,
+  }));
+  const [submitting, setSubmitting] = useState(false);
+  const [txResult, setTxResult] = useState(null);
+  const [txError, setTxError] = useState("");
 
   const fetchAuditSnapshot = async () => {
     try {
@@ -173,13 +289,13 @@ export default function App() {
     return events.filter((ev) => {
       if (filterTab === "DECLINE" && ev.decision !== "DECLINE") return false;
       if (filterTab === "AUDIT" && ev.tier !== "L4_AUDIT_CALL") return false;
-      if (filterTab === "SHORT_CIRCUIT" && !ev.gate.includes("SHORT_CIRCUIT")) return false;
+      if (filterTab === "SHORT_CIRCUIT" && !(ev.gate || "").includes("SHORT_CIRCUIT")) return false;
       if (query.trim() !== "") {
         const q = query.trim().toLowerCase();
         const hit =
-          ev.transaction_id.toLowerCase().includes(q) ||
-          ev.card_token.toLowerCase().includes(q) ||
-          ev.triggered_rules.some((r) => r.toLowerCase().includes(q));
+          (ev.transaction_id || "").toLowerCase().includes(q) ||
+          (ev.card_token || "").toLowerCase().includes(q) ||
+          (ev.triggered_rules || []).some((r) => r.toLowerCase().includes(q));
         if (!hit) return false;
       }
       return true;
@@ -194,10 +310,83 @@ export default function App() {
   const kpis = useMemo(() => {
     const declines = events.filter((e) => e.decision === "DECLINE").length;
     const auditQueue = events.filter((e) => e.tier === "L4_AUDIT_CALL" && e.analyst_label === "PENDING").length;
-    const shortCircuits = events.filter((e) => e.gate.includes("SHORT_CIRCUIT")).length;
+    const shortCircuits = events.filter((e) => (e.gate || "").includes("SHORT_CIRCUIT")).length;
     const scRate = events.length > 0 ? Math.round((shortCircuits / events.length) * 100) : 0;
     return { declines, auditQueue, shortCircuits, scRate };
   }, [events]);
+
+  const applyPreset = (preset) => {
+    setTxForm({
+      transaction_id: generateTxId(),
+      ...preset.data,
+    });
+    setTxResult(null);
+    setTxError("");
+  };
+
+  const updateField = (field, value) => {
+    setTxForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (field === "amount" && prev.currency === "TRY") {
+        next.amount_try = Number(value) || 0;
+      }
+      if (field === "currency" && value === "TRY") {
+        next.amount_try = Number(prev.amount) || 0;
+      }
+      return next;
+    });
+  };
+
+  const submitTransaction = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setTxError("");
+    setTxResult(null);
+
+    const payload = {
+      ...txForm,
+      amount: Number(txForm.amount) || 0,
+      amount_try: Number(txForm.amount_try) || Number(txForm.amount) || 0,
+      installment_count: Number(txForm.installment_count) || 1,
+      created_at: new Date().toISOString(),
+    };
+
+    const startedAt = performance.now();
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/transactions/authorize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      const latencyMs = Math.round(performance.now() - startedAt);
+      const decision = data.decision || data.action || "UNKNOWN";
+      const tier = data.tier || "L0_APPROVE";
+      const flaggedForAudit =
+        decision !== "APPROVE" || tier.includes("L4") || tier.includes("L5");
+
+      setTxResult({
+        ...data,
+        transaction_id: data.transaction_id || payload.transaction_id,
+        decision,
+        tier,
+        latencyMs,
+        flaggedForAudit,
+      });
+
+      setTxForm((prev) => ({ ...prev, transaction_id: generateTxId() }));
+      setTimeout(() => {
+        fetchAuditSnapshot();
+      }, 450);
+    } catch (err) {
+      setTxError(err.message || "Transaction authorization failed");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const submitLabel = async (txId, label) => {
     setEvents((prev) =>
@@ -235,6 +424,13 @@ export default function App() {
             <span className="nav-count">{events.length}</span>
           </button>
           <button
+            className={`nav-item ${activeNav === "simulator" ? "active" : ""}`}
+            onClick={() => setActiveNav("simulator")}
+          >
+            <span>Create Transaction</span>
+            <span className="nav-count">+</span>
+          </button>
+          <button
             className={`nav-item ${activeNav === "policy" ? "active" : ""}`}
             onClick={() => setActiveNav("policy")}
           >
@@ -256,7 +452,11 @@ export default function App() {
         <header className="topbar">
           <div>
             <h1 className="topbar-title">
-              {activeNav === "audit" ? "Audit & Decline Monitor" : "L0–L5 Risk Tier Policy"}
+              {activeNav === "audit"
+                ? "Audit & Decline Monitor"
+                : activeNav === "simulator"
+                ? "Manual Transaction Simulator"
+                : "L0–L5 Risk Tier Policy"}
             </h1>
             <div className="topbar-subtitle">
               Pre-ML rule short-circuiting, ONNX hybrid scoring &amp; analyst feedback queue
@@ -271,6 +471,12 @@ export default function App() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
+            <button
+              className="btn"
+              onClick={() => setActiveNav("simulator")}
+            >
+              + New Transaction
+            </button>
             <button className="btn btn-primary" onClick={fetchAuditSnapshot}>
               Sync Now
             </button>
@@ -354,7 +560,7 @@ export default function App() {
                             <td className="mono">{formatTRY(ev.amount_try)}</td>
                             <td>
                               <span className="rule-chip">
-                                {ev.gate.replace("_SHORT_CIRCUIT", "")}
+                                {(ev.gate || "DECISION").replace("_SHORT_CIRCUIT", "")}
                               </span>
                             </td>
                             <td>
@@ -406,7 +612,7 @@ export default function App() {
                         </span>
 
                         <span className="detail-key">Decision Gate</span>
-                        <span className="detail-val mono">{selectedEvent.gate}</span>
+                        <span className="detail-val mono">{selectedEvent.gate || "—"}</span>
 
                         <span className="detail-key">Calibrated Score</span>
                         <span className="detail-val mono">
@@ -423,11 +629,15 @@ export default function App() {
                           Triggered Rules
                         </div>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                          {selectedEvent.triggered_rules.map((r) => (
-                            <span key={r} className="rule-chip">
-                              {r}
-                            </span>
-                          ))}
+                          {(selectedEvent.triggered_rules || []).length > 0 ? (
+                            (selectedEvent.triggered_rules || []).map((r) => (
+                              <span key={r} className="rule-chip">
+                                {r}
+                              </span>
+                            ))
+                          ) : (
+                            <span style={{ fontSize: 12, color: "var(--slate-500)" }}>None</span>
+                          )}
                         </div>
                       </div>
 
@@ -457,12 +667,650 @@ export default function App() {
                         </div>
                       </div>
                     </div>
+                  ) : activeNav === "simulator" ? (
+            <section className="workspace-split">
+              <div className="panel">
+                <div className="panel-header">
+                  <h2 className="panel-title">Transaction Authorization Payload</h2>
+                  <span className="mono" style={{ fontSize: 11, color: "var(--slate-500)" }}>
+                    POST /api/v1/transactions/authorize
+                  </span>
+                </div>
+
+                <div className="preset-bar">
+                  {TX_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => applyPreset(p)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <form className="sim-form" onSubmit={submitTransaction}>
+                  <div className="form-grid">
+                    <div className="form-field">
+                      <label className="form-label">Transaction ID</label>
+                      <div className="input-with-btn">
+                        <input
+                          className="form-input mono"
+                          value={txForm.transaction_id}
+                          onChange={(e) => updateField("transaction_id", e.target.value)}
+                          required
+                        />
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => updateField("transaction_id", generateTxId())}
+                        >
+                          New
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Card Token</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.card_token}
+                        onChange={(e) => updateField("card_token", e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Txn Type</label>
+                      <select
+                        className="form-select"
+                        value={txForm.txn_type}
+                        onChange={(e) => updateField("txn_type", e.target.value)}
+                      >
+                        <option value="PURCHASE">PURCHASE</option>
+                        <option value="ATM_WITHDRAWAL">ATM_WITHDRAWAL</option>
+                        <option value="REFUND">REFUND</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Amount</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        className="form-input mono"
+                        value={txForm.amount}
+                        onChange={(e) => updateField("amount", e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Currency</label>
+                      <select
+                        className="form-select"
+                        value={txForm.currency}
+                        onChange={(e) => updateField("currency", e.target.value)}
+                      >
+                        <option value="TRY">TRY</option>
+                        <option value="USD">USD</option>
+                        <option value="EUR">EUR</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Amount (TRY)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        className="form-input mono"
+                        value={txForm.amount_try}
+                        onChange={(e) => updateField("amount_try", e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Channel</label>
+                      <select
+                        className="form-select"
+                        value={txForm.channel}
+                        onChange={(e) => updateField("channel", e.target.value)}
+                      >
+                        <option value="CNP">CNP (E-Commerce)</option>
+                        <option value="CP">CP (Card Present)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Entry Mode</label>
+                      <select
+                        className="form-select"
+                        value={txForm.entry_mode}
+                        onChange={(e) => updateField("entry_mode", e.target.value)}
+                      >
+                        <option value="ECOM">ECOM</option>
+                        <option value="CHIP">CHIP</option>
+                        <option value="CONTACTLESS">CONTACTLESS</option>
+                        <option value="MAGSTRIPE">MAGSTRIPE</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">MCC</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.mcc}
+                        onChange={(e) => updateField("mcc", e.target.value)}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Merchant Country</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.merchant_country}
+                        onChange={(e) => updateField("merchant_country", e.target.value.toUpperCase())}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">IP Country</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.ip_country}
+                        onChange={(e) => updateField("ip_country", e.target.value.toUpperCase())}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">3DS Result</label>
+                      <select
+                        className="form-select"
+                        value={txForm.three_ds_result}
+                        onChange={(e) => updateField("three_ds_result", e.target.value)}
+                      >
+                        <option value="NONE">NONE</option>
+                        <option value="SUCCESS">SUCCESS</option>
+                        <option value="FAILED">FAILED</option>
+                        <option value="N/A">N/A</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Installments</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="18"
+                        className="form-input mono"
+                        value={txForm.installment_count}
+                        onChange={(e) => updateField("installment_count", e.target.value)}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Merchant ID</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.merchant_id}
+                        onChange={(e) => updateField("merchant_id", e.target.value)}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Device Hash</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.device_hash}
+                        onChange={(e) => updateField("device_hash", e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="checkbox-row">
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={txForm.pin_verified}
+                        onChange={(e) => updateField("pin_verified", e.target.checked)}
+                      />
+                      PIN Verified
+                    </label>
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={txForm.billing_shipping_match}
+                        onChange={(e) => updateField("billing_shipping_match", e.target.checked)}
+                      />
+                      Billing / Shipping Match
+                    </label>
+                  </div>
+
+                  <hr className="divider" />
+
+                  <div className="sim-footer">
+                    <span style={{ fontSize: 12, color: "var(--slate-500)" }}>
+                      Flagged transactions (non-APPROVE / L4 / L5) automatically stream to Audit &amp; Declines.
+                    </span>
+                    <button type="submit" className="btn btn-primary" disabled={submitting}>
+                      {submitting ? "Authorizing..." : "Authorize Transaction"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <aside className="panel">
+                <div className="panel-header">
+                  <h2 className="panel-title">Authorization Result</h2>
+                </div>
+                <div className="inspector-body">
+                  {txError && <div className="alert-box error">{txError}</div>}
+
+                  {txResult ? (
+                    <>
+                      <div className={`alert-box ${txResult.flaggedForAudit ? "warn" : "success"}`}>
+                        {txResult.flaggedForAudit
+                          ? "Flagged transaction forwarded to Audit & Declines stream."
+                          : "Transaction approved (L0–L3). Approved transactions do not enter the Audit queue."}
+                      </div>
+
+                      <div className="detail-grid">
+                        <span className="detail-key">Transaction</span>
+                        <span className="detail-val mono">{txResult.transaction_id}</span>
+
+                        <span className="detail-key">Decision</span>
+                        <span className="detail-val mono">{txResult.decision}</span>
+
+                        <span className="detail-key">Tier</span>
+                        <span className="detail-val">
+                          <span className={tierBadgeClass(txResult.tier)}>{txResult.tier}</span>
+                        </span>
+
+                        <span className="detail-key">Gate</span>
+                        <span className="detail-val mono">{txResult.gate || "—"}</span>
+
+                        <span className="detail-key">ML Score</span>
+                        <span className="detail-val mono">
+                          {txResult.ml_score !== null && txResult.ml_score !== undefined
+                            ? Number(txResult.ml_score).toFixed(4)
+                            : txResult.hybrid_score !== null && txResult.hybrid_score !== undefined
+                            ? Number(txResult.hybrid_score).toFixed(4)
+                            : "Bypassed"}
+                        </span>
+
+                        <span className="detail-key">Latency</span>
+                        <span className="detail-val mono">{txResult.latencyMs} ms</span>
+                      </div>
+
+                      <div>
+                        <div className="kpi-label" style={{ marginBottom: 8 }}>
+                          Triggered Rules
+                        </div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {Array.isArray(txResult.triggered_rules) && txResult.triggered_rules.length > 0 ? (
+                            txResult.triggered_rules.map((r) => (
+                              <span key={r} className="rule-chip">
+                                {r}
+                              </span>
+                            ))
+                          ) : (
+                            <span style={{ fontSize: 12, color: "var(--slate-500)" }}>None</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {txResult.flaggedForAudit && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            setSelectedId(txResult.transaction_id);
+                            setActiveNav("audit");
+                          }}
+                        >
+                          View in Audit Monitor
+                        </button>
+                      )}
+                    </>
                   ) : (
+                    <div style={{ fontSize: 12, color: "var(--slate-500)" }}>
+                      Select a preset or customize fields on the left, then click{" "}
+                      <strong>Authorize Transaction</strong> to run it through Decision Service,
+                      Rule Engine, ONNX Scoring, and Audit SSE.
+                    </div>
+                  )}
+                </div>
+              </aside>
+            </section>
+          ) : (
                     <div className="inspector-body">Select a transaction to inspect.</div>
                   )}
                 </aside>
               </section>
             </>
+          ) : activeNav === "simulator" ? (
+            <section className="workspace-split">
+              <div className="panel">
+                <div className="panel-header">
+                  <h2 className="panel-title">Transaction Authorization Payload</h2>
+                  <span className="mono" style={{ fontSize: 11, color: "var(--slate-500)" }}>
+                    POST /api/v1/transactions/authorize
+                  </span>
+                </div>
+
+                <div className="preset-bar">
+                  {TX_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="preset-btn"
+                      onClick={() => applyPreset(p)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <form className="sim-form" onSubmit={submitTransaction}>
+                  <div className="form-grid">
+                    <div className="form-field">
+                      <label className="form-label">Transaction ID</label>
+                      <div className="input-with-btn">
+                        <input
+                          className="form-input mono"
+                          value={txForm.transaction_id}
+                          onChange={(e) => updateField("transaction_id", e.target.value)}
+                          required
+                        />
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => updateField("transaction_id", generateTxId())}
+                        >
+                          New
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Card Token</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.card_token}
+                        onChange={(e) => updateField("card_token", e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Txn Type</label>
+                      <select
+                        className="form-select"
+                        value={txForm.txn_type}
+                        onChange={(e) => updateField("txn_type", e.target.value)}
+                      >
+                        <option value="PURCHASE">PURCHASE</option>
+                        <option value="ATM_WITHDRAWAL">ATM_WITHDRAWAL</option>
+                        <option value="REFUND">REFUND</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Amount</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        className="form-input mono"
+                        value={txForm.amount}
+                        onChange={(e) => updateField("amount", e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Currency</label>
+                      <select
+                        className="form-select"
+                        value={txForm.currency}
+                        onChange={(e) => updateField("currency", e.target.value)}
+                      >
+                        <option value="TRY">TRY</option>
+                        <option value="USD">USD</option>
+                        <option value="EUR">EUR</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Amount (TRY)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        className="form-input mono"
+                        value={txForm.amount_try}
+                        onChange={(e) => updateField("amount_try", e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Channel</label>
+                      <select
+                        className="form-select"
+                        value={txForm.channel}
+                        onChange={(e) => updateField("channel", e.target.value)}
+                      >
+                        <option value="CNP">CNP (E-Commerce)</option>
+                        <option value="CP">CP (Card Present)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Entry Mode</label>
+                      <select
+                        className="form-select"
+                        value={txForm.entry_mode}
+                        onChange={(e) => updateField("entry_mode", e.target.value)}
+                      >
+                        <option value="ECOM">ECOM</option>
+                        <option value="CHIP">CHIP</option>
+                        <option value="CONTACTLESS">CONTACTLESS</option>
+                        <option value="MAGSTRIPE">MAGSTRIPE</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">MCC</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.mcc}
+                        onChange={(e) => updateField("mcc", e.target.value)}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Merchant Country</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.merchant_country}
+                        onChange={(e) => updateField("merchant_country", e.target.value.toUpperCase())}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">IP Country</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.ip_country}
+                        onChange={(e) => updateField("ip_country", e.target.value.toUpperCase())}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">3DS Result</label>
+                      <select
+                        className="form-select"
+                        value={txForm.three_ds_result}
+                        onChange={(e) => updateField("three_ds_result", e.target.value)}
+                      >
+                        <option value="NONE">NONE</option>
+                        <option value="SUCCESS">SUCCESS</option>
+                        <option value="FAILED">FAILED</option>
+                        <option value="N/A">N/A</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Installments</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="18"
+                        className="form-input mono"
+                        value={txForm.installment_count}
+                        onChange={(e) => updateField("installment_count", e.target.value)}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Merchant ID</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.merchant_id}
+                        onChange={(e) => updateField("merchant_id", e.target.value)}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label">Device Hash</label>
+                      <input
+                        className="form-input mono"
+                        value={txForm.device_hash}
+                        onChange={(e) => updateField("device_hash", e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="checkbox-row">
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={txForm.pin_verified}
+                        onChange={(e) => updateField("pin_verified", e.target.checked)}
+                      />
+                      PIN Verified
+                    </label>
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={txForm.billing_shipping_match}
+                        onChange={(e) => updateField("billing_shipping_match", e.target.checked)}
+                      />
+                      Billing / Shipping Match
+                    </label>
+                  </div>
+
+                  <hr className="divider" />
+
+                  <div className="sim-footer">
+                    <span style={{ fontSize: 12, color: "var(--slate-500)" }}>
+                      Flagged transactions (non-APPROVE / L4 / L5) automatically stream to Audit &amp; Declines.
+                    </span>
+                    <button type="submit" className="btn btn-primary" disabled={submitting}>
+                      {submitting ? "Authorizing..." : "Authorize Transaction"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <aside className="panel">
+                <div className="panel-header">
+                  <h2 className="panel-title">Authorization Result</h2>
+                </div>
+                <div className="inspector-body">
+                  {txError && <div className="alert-box error">{txError}</div>}
+
+                  {txResult ? (
+                    <>
+                      <div className={`alert-box ${txResult.flaggedForAudit ? "warn" : "success"}`}>
+                        {txResult.flaggedForAudit
+                          ? "Flagged transaction forwarded to Audit & Declines stream."
+                          : "Transaction approved (L0–L3). Approved transactions do not enter the Audit queue."}
+                      </div>
+
+                      <div className="detail-grid">
+                        <span className="detail-key">Transaction</span>
+                        <span className="detail-val mono">{txResult.transaction_id}</span>
+
+                        <span className="detail-key">Decision</span>
+                        <span className="detail-val mono">{txResult.decision}</span>
+
+                        <span className="detail-key">Tier</span>
+                        <span className="detail-val">
+                          <span className={tierBadgeClass(txResult.tier)}>{txResult.tier}</span>
+                        </span>
+
+                        <span className="detail-key">Gate</span>
+                        <span className="detail-val mono">{txResult.gate || "—"}</span>
+
+                        <span className="detail-key">ML Score</span>
+                        <span className="detail-val mono">
+                          {txResult.ml_score !== null && txResult.ml_score !== undefined
+                            ? Number(txResult.ml_score).toFixed(4)
+                            : txResult.hybrid_score !== null && txResult.hybrid_score !== undefined
+                            ? Number(txResult.hybrid_score).toFixed(4)
+                            : "Bypassed"}
+                        </span>
+
+                        <span className="detail-key">Latency</span>
+                        <span className="detail-val mono">{txResult.latencyMs} ms</span>
+                      </div>
+
+                      <div>
+                        <div className="kpi-label" style={{ marginBottom: 8 }}>
+                          Triggered Rules
+                        </div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {Array.isArray(txResult.triggered_rules) && txResult.triggered_rules.length > 0 ? (
+                            txResult.triggered_rules.map((r) => (
+                              <span key={r} className="rule-chip">
+                                {r}
+                              </span>
+                            ))
+                          ) : (
+                            <span style={{ fontSize: 12, color: "var(--slate-500)" }}>None</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {txResult.flaggedForAudit && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            setSelectedId(txResult.transaction_id);
+                            setActiveNav("audit");
+                          }}
+                        >
+                          View in Audit Monitor
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <div style={{ fontSize: 12, color: "var(--slate-500)" }}>
+                      Select a preset or customize fields on the left, then click{" "}
+                      <strong>Authorize Transaction</strong> to run it through Decision Service,
+                      Rule Engine, ONNX Scoring, and Audit SSE.
+                    </div>
+                  )}
+                </div>
+              </aside>
+            </section>
           ) : (
             <section className="panel">
               <div className="panel-header">

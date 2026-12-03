@@ -1,17 +1,93 @@
 services:
-  postgres:
+  transaction-db:
     image: postgres:16-alpine
-    container_name: fraudguard-postgres
+    container_name: fraudguard-transaction-db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-fraudguard}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fraudguard}
-      POSTGRES_DB: ${POSTGRES_DB:-fraudguard}
+      POSTGRES_DB: transaction_db
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - transaction_db_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fraudguard"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fraudguard} -d transaction_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fraudguard-net
+
+  rule-db:
+    image: postgres:16-alpine
+    container_name: fraudguard-rule-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fraudguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fraudguard}
+      POSTGRES_DB: rule_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - rule_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fraudguard} -d rule_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fraudguard-net
+
+  decision-db:
+    image: postgres:16-alpine
+    container_name: fraudguard-decision-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fraudguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fraudguard}
+      POSTGRES_DB: decision_db
+    ports:
+      - "5434:5432"
+    volumes:
+      - decision_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fraudguard} -d decision_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fraudguard-net
+
+  audit-db:
+    image: postgres:16-alpine
+    container_name: fraudguard-audit-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fraudguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fraudguard}
+      POSTGRES_DB: audit_db
+    ports:
+      - "5435:5432"
+    volumes:
+      - audit_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fraudguard} -d audit_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fraudguard-net
+
+  label-db:
+    image: postgres:16-alpine
+    container_name: fraudguard-label-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fraudguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fraudguard}
+      POSTGRES_DB: label_db
+    ports:
+      - "5436:5432"
+    volumes:
+      - label_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fraudguard} -d label_db"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -57,6 +133,11 @@ services:
       - "9090:9090"
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     networks:
       - fraudguard-net
 
@@ -66,8 +147,10 @@ services:
     container_name: fraudguard-scoring-service
     ports:
       - "8089:8089"
+      - "9089:9089"
     environment:
       MODEL_DIR: /app/models
+      GRPC_PORT: "9089"
     volumes:
       - ./ml/models:/app/models:ro
     healthcheck:
@@ -80,13 +163,23 @@ services:
 
   api-gateway:
     build:
-      context: ./services/api-gateway
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
     container_name: fraudguard-api-gateway
     ports:
       - "8080:8080"
+    environment:
+      DECISION_SERVICE_GRPC_ADDR: decision-service:9084
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
-      - decision-service
-      - transaction-service
+      decision-service:
+        condition: service_healthy
+      transaction-service:
+        condition: service_healthy
     networks:
       - fraudguard-net
 
@@ -96,8 +189,18 @@ services:
     container_name: fraudguard-transaction-service
     ports:
       - "8081:8081"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-fraudguard}:${POSTGRES_PASSWORD:-fraudguard}@transaction-db:5432/transaction_db?sslmode=disable
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-fraudguard}:${RABBITMQ_PASS:-fraudguard}@rabbitmq:5672/
+      AUDIT_SERVICE_URL: http://audit-service:8086
+      MONITORING_SERVICE_URL: http://monitoring-service:8088
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
-      postgres:
+      transaction-db:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -106,11 +209,22 @@ services:
 
   rule-engine:
     build:
-      context: ./services/rule-engine
+      context: .
+      dockerfile: services/rule-engine/Dockerfile
     container_name: fraudguard-rule-engine
     ports:
       - "8082:8082"
+      - "9082:9082"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-fraudguard}:${POSTGRES_PASSWORD:-fraudguard}@rule-db:5432/rule_db?sslmode=disable
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
+      rule-db:
+        condition: service_healthy
       redis:
         condition: service_healthy
     networks:
@@ -118,26 +232,55 @@ services:
 
   feature-service:
     build:
-      context: ./services/feature-service
+      context: .
+      dockerfile: services/feature-service/Dockerfile
     container_name: fraudguard-feature-service
     ports:
       - "8083:8083"
+      - "9083:9083"
+    environment:
+      GRPC_PORT: "9083"
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-fraudguard}:${RABBITMQ_PASS:-fraudguard}@rabbitmq:5672/
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
       redis:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     networks:
       - fraudguard-net
 
   decision-service:
     build:
-      context: ./services/decision-service
+      context: .
+      dockerfile: services/decision-service/Dockerfile
     container_name: fraudguard-decision-service
     ports:
       - "8084:8084"
+      - "9084:9084"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-fraudguard}:${POSTGRES_PASSWORD:-fraudguard}@decision-db:5432/decision_db?sslmode=disable
+      RULE_ENGINE_GRPC_ADDR: rule-engine:9082
+      FEATURE_SERVICE_GRPC_ADDR: feature-service:9083
+      SCORING_SERVICE_GRPC_ADDR: scoring-service:9089
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8084/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
-      - rule-engine
-      - feature-service
-      - scoring-service
+      decision-db:
+        condition: service_healthy
+      rule-engine:
+        condition: service_healthy
+      feature-service:
+        condition: service_healthy
+      scoring-service:
+        condition: service_healthy
     networks:
       - fraudguard-net
 
@@ -146,7 +289,14 @@ services:
       context: ./services/verification-service
     container_name: fraudguard-verification-service
     ports:
-      - "8085:8085"
+      - "8095:8085"
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-fraudguard}:${RABBITMQ_PASS:-fraudguard}@rabbitmq:5672/
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8085/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -159,8 +309,15 @@ services:
     container_name: fraudguard-audit-service
     ports:
       - "8086:8086"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-fraudguard}:${POSTGRES_PASSWORD:-fraudguard}@audit-db:5432/audit_db?sslmode=disable
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8086/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
-      postgres:
+      audit-db:
         condition: service_healthy
     networks:
       - fraudguard-net
@@ -171,8 +328,16 @@ services:
     container_name: fraudguard-label-service
     ports:
       - "8087:8087"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-fraudguard}:${POSTGRES_PASSWORD:-fraudguard}@label-db:5432/label_db?sslmode=disable
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-fraudguard}:${RABBITMQ_PASS:-fraudguard}@rabbitmq:5672/
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8087/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
-      postgres:
+      label-db:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -185,8 +350,14 @@ services:
     container_name: fraudguard-monitoring-service
     ports:
       - "8088:8088"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8088/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
-      - prometheus
+      prometheus:
+        condition: service_healthy
     networks:
       - fraudguard-net
 
@@ -196,8 +367,14 @@ services:
     container_name: fraudguard-ui
     ports:
       - "3000:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     depends_on:
-      - api-gateway
+      api-gateway:
+        condition: service_healthy
     networks:
       - fraudguard-net
 
@@ -206,5 +383,9 @@ networks:
     driver: bridge
 
 volumes:
-  postgres_data:
+  transaction_db_data:
+  rule_db_data:
+  decision_db_data:
+  audit_db_data:
+  label_db_data:
   redis_data:

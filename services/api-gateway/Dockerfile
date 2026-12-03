@@ -1,8 +1,10 @@
 FROM golang:1.24-alpine AS builder
-WORKDIR /app
-COPY go.mod ./
+WORKDIR /src
+COPY proto ./proto
+COPY services/api-gateway/go.mod services/api-gateway/go.sum ./services/api-gateway/
+WORKDIR /src/services/api-gateway
 RUN go mod download
-COPY . .
+COPY services/api-gateway .
 RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/api-gateway .
 
 FROM alpine:3.21

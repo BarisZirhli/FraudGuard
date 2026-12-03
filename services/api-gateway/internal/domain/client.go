@@ -11,3 +11,8 @@ type DownstreamClient interface {
 	CheckHealth(ctx context.Context, service ServiceName) ServiceHealth
 	RegisteredServices() []ServiceName
 }
+
+// DecisionClient abstracts low-latency gRPC authorization calls to decision-service.
+type DecisionClient interface {
+	Authorize(ctx context.Context, req TransactionAuthorizeRequest, requestID string) (DownstreamResponse, error)
+}

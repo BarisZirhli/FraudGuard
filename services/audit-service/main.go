@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -104,6 +105,8 @@ func (b *AuditBroker) Subscribe() (<-chan AuditEvent, func()) {
 	}
 }
 
+var serviceStartTime = time.Now()
+
 func newRouter(broker *AuditBroker, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 
@@ -112,6 +115,30 @@ func newRouter(broker *AuditBroker, logger *slog.Logger) http.Handler {
 			"status":  "ok",
 			"service": "audit-service",
 		})
+	})
+
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
+		uptime := time.Since(serviceStartTime).Seconds()
+
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintf(w,
+			"# HELP fraudguard_service_up Whether the service is up (1 = up).\n"+
+				"# TYPE fraudguard_service_up gauge\n"+
+				"fraudguard_service_up{service=\"audit-service\"} 1\n"+
+				"# HELP fraudguard_service_uptime_seconds Service uptime in seconds.\n"+
+				"# TYPE fraudguard_service_uptime_seconds gauge\n"+
+				"fraudguard_service_uptime_seconds{service=\"audit-service\"} %.3f\n"+
+				"# HELP go_goroutines Number of goroutines that currently exist.\n"+
+				"# TYPE go_goroutines gauge\n"+
+				"go_goroutines %d\n"+
+				"# HELP go_memstats_alloc_bytes Number of bytes allocated and still in use.\n"+
+				"# TYPE go_memstats_alloc_bytes gauge\n"+
+				"go_memstats_alloc_bytes %d\n",
+			uptime, runtime.NumGoroutine(), mem.Alloc,
+		)
 	})
 
 	mux.HandleFunc("GET /api/v1/audit/declines", func(w http.ResponseWriter, _ *http.Request) {

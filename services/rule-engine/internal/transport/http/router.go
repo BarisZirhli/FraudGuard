@@ -10,6 +10,7 @@ import (
 func NewRouter(h *Handler, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", h.Health)
+	mux.HandleFunc("GET /metrics", metricsHandler("rule-engine"))
 	mux.HandleFunc("POST /api/v1/rules/evaluate", h.Evaluate)
 	mux.HandleFunc("GET /api/v1/rules", h.ListRules)
 	mux.HandleFunc("POST /api/v1/rules", h.UpsertRule)

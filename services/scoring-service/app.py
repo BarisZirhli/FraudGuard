@@ -8,19 +8,26 @@ from __future__ import annotations
 
 import json
 import os
+import time
+from concurrent import futures
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import grpc
 import numpy as np
 import onnxruntime as ort
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
+
+from pb import fraudguard_pb2, fraudguard_pb2_grpc
 
 
 MODEL_DIR = Path(os.getenv("MODEL_DIR", "/app/models"))
 ONNX_DIR = MODEL_DIR / "onnx"
 METADATA_PATH = MODEL_DIR / "metadata_v1.json"
 ENABLE_ANOMALY_MODEL = os.getenv("ENABLE_ANOMALY_MODEL", "true").lower() == "true"
+SERVICE_START_TIME = time.monotonic()
 
 app = FastAPI(title="FraudGuard Scoring Service", version="1.1.0")
 
@@ -106,12 +113,42 @@ class ModelRegistry:
 
 
 registry: ModelRegistry | None = None
+grpc_server: grpc.Server | None = None
+GRPC_PORT = os.getenv("GRPC_PORT", "9089")
+
+
+class ScoringServiceServicer(fraudguard_pb2_grpc.ScoringServiceServicer):
+    def ScoreTransaction(self, request, context):
+        if registry is None:
+            context.abort(grpc.StatusCode.UNAVAILABLE, "Models not loaded")
+        features = dict(request.features)
+        result = registry.score_hot_path(features)
+        return fraudguard_pb2.ScoreResponse(
+            transaction_id=request.transaction_id,
+            supervised_raw=result["supervised_raw"],
+            supervised_calibrated=result["supervised_calibrated"],
+            unsupervised_score=0.0,
+            hybrid_score=result["supervised_calibrated"],
+            tier=result["tier"],
+        )
 
 
 @app.on_event("startup")
 def load_models() -> None:
-    global registry
+    global registry, grpc_server
     registry = ModelRegistry()
+    grpc_server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
+    fraudguard_pb2_grpc.add_ScoringServiceServicer_to_server(
+        ScoringServiceServicer(), grpc_server
+    )
+    grpc_server.add_insecure_port(f"[::]:{GRPC_PORT}")
+    grpc_server.start()
+
+
+@app.on_event("shutdown")
+def stop_grpc() -> None:
+    if grpc_server is not None:
+        grpc_server.stop(grace=5)
 
 
 @app.get("/health")
@@ -126,6 +163,27 @@ def health() -> dict:
         "service": "scoring-service",
         "models": models,
     }
+
+
+@app.get("/metrics", response_class=PlainTextResponse)
+def metrics() -> PlainTextResponse:
+    uptime = time.monotonic() - SERVICE_START_TIME
+    models_loaded = 1 if registry is not None else 0
+    body = (
+        "# HELP fraudguard_service_up Whether the service is up (1 = up).\n"
+        "# TYPE fraudguard_service_up gauge\n"
+        'fraudguard_service_up{service="scoring-service"} 1\n'
+        "# HELP fraudguard_service_uptime_seconds Service uptime in seconds.\n"
+        "# TYPE fraudguard_service_uptime_seconds gauge\n"
+        f'fraudguard_service_uptime_seconds{{service="scoring-service"}} {uptime:.3f}\n'
+        "# HELP fraudguard_scoring_models_loaded Whether ONNX models are loaded (1 = loaded).\n"
+        "# TYPE fraudguard_scoring_models_loaded gauge\n"
+        f'fraudguard_scoring_models_loaded{{service="scoring-service"}} {models_loaded}\n'
+    )
+    return PlainTextResponse(
+        content=body,
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 @app.post("/score", response_model=ScoreResponse)

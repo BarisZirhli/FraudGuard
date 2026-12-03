@@ -10,9 +10,11 @@ const (
 	ServiceTransaction ServiceName = "transaction-service"
 	ServiceRuleEngine  ServiceName = "rule-engine"
 	ServiceScoring     ServiceName = "scoring-service"
-	ServiceAudit       ServiceName = "audit-service"
-	ServiceLabel       ServiceName = "label-service"
-	ServiceMonitoring  ServiceName = "monitoring-service"
+	ServiceAudit        ServiceName = "audit-service"
+	ServiceLabel        ServiceName = "label-service"
+	ServiceMonitoring   ServiceName = "monitoring-service"
+	ServiceVerification ServiceName = "verification-service"
+	ServiceFeature      ServiceName = "feature-service"
 )
 
 // TransactionAuthorizeRequest is the public API payload for transaction authorization.

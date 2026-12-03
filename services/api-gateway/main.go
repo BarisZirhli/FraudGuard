@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fraudguard/api-gateway/internal/config"
+	"github.com/fraudguard/api-gateway/internal/infrastructure/grpcclient"
 	"github.com/fraudguard/api-gateway/internal/infrastructure/httpclient"
 	"github.com/fraudguard/api-gateway/internal/service"
 	httptransport "github.com/fraudguard/api-gateway/internal/transport/http"
@@ -22,9 +23,15 @@ func main() {
 
 	// Infrastructure layer
 	downstreamClient := httpclient.New(cfg)
+	decisionClient, err := grpcclient.NewDecisionClient(cfg.DecisionServiceGRPCAddr, cfg.RequestTimeout)
+	if err != nil {
+		logger.Error("failed to initialize decision gRPC client", "error", err)
+		os.Exit(1)
+	}
+	defer decisionClient.Close()
 
 	// Service layer
-	gatewayService := service.NewGatewayService(downstreamClient)
+	gatewayService := service.NewGatewayServiceWithDecision(downstreamClient, decisionClient)
 
 	// Transport layer
 	handler := httptransport.NewHandler(gatewayService)

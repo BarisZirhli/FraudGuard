@@ -1,27 +1,53 @@
 package main
 
 import (
-	"encoding/json"
-	"log"
+	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/fraudguard/verification-service/internal/config"
+	"github.com/fraudguard/verification-service/internal/infrastructure/rabbitmq"
+	"github.com/fraudguard/verification-service/internal/service"
+	httptransport "github.com/fraudguard/verification-service/internal/transport/http"
 )
 
 func main() {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8085"
+	cfg := config.Load()
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	bus := rabbitmq.NewBus(cfg.RabbitMQURL, cfg.RabbitMQExchange, logger)
+	svc := service.NewVerificationService(cfg.ChallengeTTL, bus, logger)
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	bus.Start(ctx, svc)
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           httptransport.NewRouter(httptransport.NewHandler(svc, logger)),
+		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{
-			"status":  "ok",
-			"service": "verification-service",
-		})
-	})
+	go func() {
+		logger.Info("verification-service listening", "port", cfg.Port)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("server failed", "error", err)
+			os.Exit(1)
+		}
+	}()
 
-	log.Printf("verification-service listening on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+	<-ctx.Done()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("graceful shutdown failed", "error", err)
+	}
+	logger.Info("verification-service stopped")
 }

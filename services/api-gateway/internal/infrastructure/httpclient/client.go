@@ -31,9 +31,11 @@ func New(cfg config.Config) *Client {
 			domain.ServiceTransaction: strings.TrimRight(cfg.TransactionServiceURL, "/"),
 			domain.ServiceRuleEngine:  strings.TrimRight(cfg.RuleEngineURL, "/"),
 			domain.ServiceScoring:     strings.TrimRight(cfg.ScoringServiceURL, "/"),
-			domain.ServiceAudit:       strings.TrimRight(cfg.AuditServiceURL, "/"),
-			domain.ServiceLabel:       strings.TrimRight(cfg.LabelServiceURL, "/"),
-			domain.ServiceMonitoring:  strings.TrimRight(cfg.MonitoringServiceURL, "/"),
+			domain.ServiceAudit:        strings.TrimRight(cfg.AuditServiceURL, "/"),
+			domain.ServiceLabel:        strings.TrimRight(cfg.LabelServiceURL, "/"),
+			domain.ServiceMonitoring:   strings.TrimRight(cfg.MonitoringServiceURL, "/"),
+			domain.ServiceVerification: strings.TrimRight(cfg.VerificationServiceURL, "/"),
+			domain.ServiceFeature:      strings.TrimRight(cfg.FeatureServiceURL, "/"),
 		},
 	}
 }

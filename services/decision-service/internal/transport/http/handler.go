@@ -26,6 +26,7 @@ func NewHandler(svc *service.DecisionService) *Handler {
 func NewRouter(h *Handler, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", h.Health)
+	mux.HandleFunc("GET /metrics", metricsHandler("decision-service"))
 	mux.HandleFunc("POST /api/v1/decisions/authorize", h.Authorize)
 
 	var handler http.Handler = mux

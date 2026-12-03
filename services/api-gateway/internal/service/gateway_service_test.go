@@ -66,6 +66,41 @@ func TestAuthorizeTransaction_ValidationAndForwarding(t *testing.T) {
 	}
 }
 
+type mockDecisionGRPC struct {
+	called bool
+	lastTx string
+}
+
+func (m *mockDecisionGRPC) Authorize(_ context.Context, req domain.TransactionAuthorizeRequest, _ string) (domain.DownstreamResponse, error) {
+	m.called = true
+	m.lastTx = req.TransactionID
+	return domain.DownstreamResponse{
+		StatusCode:  http.StatusOK,
+		ContentType: "application/json",
+		Body:        []byte(`{"transaction_id":"` + req.TransactionID + `","decision":"APPROVE","tier":"L0_APPROVE"}`),
+	}, nil
+}
+
+func TestAuthorizeTransaction_UsesDecisionGRPCClient(t *testing.T) {
+	mockHTTP := &mockDownstream{}
+	mockGRPC := &mockDecisionGRPC{}
+	gw := service.NewGatewayServiceWithDecision(mockHTTP, mockGRPC)
+
+	resp, err := gw.AuthorizeTransaction(context.Background(), []byte(`{"transaction_id":"tx-grpc-1","card_token":"c1","amount":250}`), http.Header{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !mockGRPC.called || mockGRPC.lastTx != "tx-grpc-1" {
+		t.Fatalf("expected gRPC DecisionClient to be called, got called=%v tx=%s", mockGRPC.called, mockGRPC.lastTx)
+	}
+	if mockHTTP.lastService != "" {
+		t.Fatalf("expected HTTP Forward not to be called when gRPC client is configured")
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", resp.StatusCode)
+	}
+}
+
 func TestHealth_DeepAggregation(t *testing.T) {
 	mock := &mockDownstream{
 		healthMap: map[domain.ServiceName]string{

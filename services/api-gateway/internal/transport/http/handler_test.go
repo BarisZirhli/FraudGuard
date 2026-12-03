@@ -65,4 +65,28 @@ func TestGatewayRouter_HealthAndRuleProxy(t *testing.T) {
 	if stub.calledService != domain.ServiceRuleEngine || stub.calledPath != "/api/v1/rules/evaluate" {
 		t.Fatalf("expected proxy to rule-engine, got %s %s", stub.calledService, stub.calledPath)
 	}
+
+	// New service routes: verifications, features, labels, metrics
+	cases := []struct {
+		method string
+		path   string
+		svc    domain.ServiceName
+	}{
+		{http.MethodGet, "/api/v1/verifications", domain.ServiceVerification},
+		{http.MethodPost, "/api/v1/verifications/ver-1/verify", domain.ServiceVerification},
+		{http.MethodPost, "/api/v1/features/extract", domain.ServiceFeature},
+		{http.MethodGet, "/api/v1/labels", domain.ServiceLabel},
+		{http.MethodGet, "/api/v1/metrics/summary", domain.ServiceMonitoring},
+	}
+	for _, tc := range cases {
+		req = httptest.NewRequest(tc.method, tc.path, nil)
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on %s %s, got %d", tc.method, tc.path, rec.Code)
+		}
+		if stub.calledService != tc.svc || stub.calledPath != tc.path {
+			t.Fatalf("expected %s %s -> %s, got %s %s", tc.method, tc.path, tc.svc, stub.calledService, stub.calledPath)
+		}
+	}
 }

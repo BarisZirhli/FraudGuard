@@ -55,6 +55,7 @@ message RuleEvaluationResponse {
   string transaction_id = 1;
   bool hard_decline = 2;
   repeated string triggered_rules = 3;
+  string recommended_action = 4;
 }
 
 message DecisionResponse {
